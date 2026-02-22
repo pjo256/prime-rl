@@ -73,6 +73,7 @@ def test_prepare_batch_packs_different_temperatures(make_training_example):
     assert len(flat_batches) == 1
     # Each sample has 4 tokens (2 prompt + 2 completion), so 8 total tokens
     assert len(flat_batches[0].temperatures) == 8
+    assert flat_batches[0].cu_seqlens == [0, 4, 8]
     # First sample (4 tokens): all get temp 0.7
     assert flat_batches[0].temperatures[:4] == [0.7, 0.7, 0.7, 0.7]
     # Second sample (4 tokens): all get temp 1.1

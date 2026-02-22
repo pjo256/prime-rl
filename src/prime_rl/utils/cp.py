@@ -1,6 +1,5 @@
 import torch
 import torch.distributed as dist
-from ring_flash_attn import update_ring_flash_attn_params
 
 
 def shard_for_cp(t: torch.Tensor, cp_rank: int, cp_world_size: int) -> torch.Tensor:
@@ -68,6 +67,7 @@ def setup_cp_params(
     cp_rank: int,
     cp_world_size: int,
     cp_group: dist.ProcessGroup,
+    cu_seqlens: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """
     Prepare the input for context parallelism and sets required parameters for ring flash attention.
@@ -82,7 +82,11 @@ def setup_cp_params(
     """
     input_ids = shard_for_cp(input_ids, cp_rank=cp_rank, cp_world_size=cp_world_size)
 
-    cu_seqlens = _get_cu_seqlens_for_cp(position_ids)
+    if cu_seqlens is None:
+        cu_seqlens = _get_cu_seqlens_for_cp(position_ids)
+
+    from ring_flash_attn import update_ring_flash_attn_params
+
     update_ring_flash_attn_params(cu_seqlens, cp_group)
     position_ids = shard_for_cp(position_ids, cp_rank=cp_rank, cp_world_size=cp_world_size)
     return (

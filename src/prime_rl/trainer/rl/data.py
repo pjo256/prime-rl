@@ -19,6 +19,7 @@ class TensorMicroBatch(TypedDict):
     # Token level
     input_ids: Int[Tensor, "batch seq"]
     position_ids: Int[Tensor, "batch seq"]
+    cu_seqlens: Int[Tensor, "num_sequences_plus_one"]
     advantages: Float[Tensor, "batch seq"]
     inference_logprobs: Float[Tensor, "batch seq"]
     teacher_logprobs: Float[Tensor, "batch seq"] | None
@@ -72,6 +73,7 @@ class FakeDataLoader:
         total_seq_len = 0
         input_ids = []
         position_ids = []
+        cu_seqlens = [0]
 
         while total_seq_len < self.seq_len:
             # Generate reasonably long documents
@@ -84,6 +86,7 @@ class FakeDataLoader:
 
             input_ids.append(tmp_input_ids)
             position_ids.append(tmp_position_ids)
+            cu_seqlens.append(total_seq_len)
 
         input_ids = torch.cat(input_ids, dim=0)
         position_ids = torch.cat(position_ids, dim=0)
@@ -96,6 +99,7 @@ class FakeDataLoader:
         return {
             "input_ids": input_ids.unsqueeze(0),
             "position_ids": position_ids.unsqueeze(0),
+            "cu_seqlens": torch.tensor(cu_seqlens, dtype=torch.int32),
             "advantages": advantages.unsqueeze(0),
             "inference_logprobs": inference_logprobs.unsqueeze(0),
             "teacher_logprobs": None,
@@ -120,6 +124,7 @@ class FakeDataLoader:
                 generator=generator,
             ),
             "position_ids": torch.cat([torch.arange(self.seq_len)]).unsqueeze(0),
+            "cu_seqlens": torch.tensor([0, self.seq_len], dtype=torch.int32),
             "advantages": torch.randn(self.seq_len, generator=generator).unsqueeze(0),
             "inference_logprobs": torch.randn(self.seq_len, generator=generator).unsqueeze(0),
             "teacher_logprobs": None,
@@ -177,9 +182,12 @@ class DataLoader:
         if micro_batch.lora_num_tokens is None:
             micro_batch.lora_num_tokens = [0] * self.multi_run_manager.max_runs
             micro_batch.lora_num_tokens[0] = len(micro_batch.input_ids)
+        if micro_batch.cu_seqlens is None:
+            micro_batch.cu_seqlens = [0, len(micro_batch.input_ids)]
         return TensorMicroBatch(
             input_ids=torch.tensor(micro_batch.input_ids, dtype=torch.long).unsqueeze(0),
             position_ids=torch.tensor(micro_batch.position_ids, dtype=torch.long).unsqueeze(0),
+            cu_seqlens=torch.tensor(micro_batch.cu_seqlens, dtype=torch.int32),
             advantages=torch.tensor(micro_batch.advantages, dtype=torch.float).unsqueeze(0),
             inference_logprobs=torch.tensor(micro_batch.inference_logprobs, dtype=torch.float).unsqueeze(0),
             teacher_logprobs=torch.tensor(micro_batch.teacher_logprobs, dtype=torch.float).unsqueeze(0)

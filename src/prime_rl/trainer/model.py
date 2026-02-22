@@ -717,6 +717,7 @@ def forward(
     model: nn.Module,
     input_ids: Int[Tensor, "batch seq"],
     position_ids: Int[Tensor, "batch seq"],
+    cu_seqlens: Int[Tensor, "num_sequences_plus_one"] | None = None,
     labels: Int[Tensor, "batch seq"] | None = None,
     temperature: Tensor | None = None,
     # Multimodal fields (Qwen3-VL)
@@ -738,6 +739,7 @@ def forward(
         kwargs["image_grid_thw"] = image_grid_thw
     else:
         kwargs["position_ids"] = position_ids
+        kwargs["cu_seqlens"] = cu_seqlens
 
     out = model(**kwargs)
 

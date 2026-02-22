@@ -162,6 +162,7 @@ class MiniMaxM2Model(MiniMaxM2PreTrainedModel):
         input_ids: Optional[torch.LongTensor] = None,
         position_ids: Optional[torch.LongTensor] = None,
         inputs_embeds: Optional[torch.FloatTensor] = None,
+        cu_seqlens: Optional[torch.LongTensor] = None,
     ) -> BaseModelOutputWithPast:
         if (input_ids is None) ^ (inputs_embeds is not None):
             raise ValueError("You must specify exactly one of input_ids or inputs_embeds")
@@ -170,16 +171,17 @@ class MiniMaxM2Model(MiniMaxM2PreTrainedModel):
             inputs_embeds = self.embed_tokens(input_ids)
 
         if self.config._attn_implementation in ("flash_attention_2", "flash_attention_3", "fa4"):
-            flat_position_ids = position_ids.view(-1)
-            seqlens = torch.cat(
-                [
-                    flat_position_ids[0:1],
-                    flat_position_ids[:-1][(flat_position_ids == 0)[1:]] + 1,
-                    flat_position_ids[-1:] + 1,
-                ]
-            )
-            max_seqlen = seqlens.max().item()
-            cu_seqlens = seqlens.cumsum(dim=0, dtype=torch.int32)
+            if cu_seqlens is None:
+                flat_position_ids = position_ids.view(-1)
+                seqlens = torch.cat(
+                    [
+                        flat_position_ids[0:1],
+                        flat_position_ids[:-1][(flat_position_ids == 0)[1:]] + 1,
+                        flat_position_ids[-1:] + 1,
+                    ]
+                )
+                cu_seqlens = seqlens.cumsum(dim=0, dtype=torch.int32)
+            max_seqlen = int(torch.diff(cu_seqlens).max().item()) if cu_seqlens.numel() > 1 else 0
             torch._dynamo.mark_dynamic(cu_seqlens, 0)
         else:
             max_seqlen = None

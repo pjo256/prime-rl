@@ -40,6 +40,7 @@ class MicroBatch(msgspec.Struct, array_like=True, gc=False, omit_defaults=True):
     inference_logprobs: list[float]
     position_ids: list[int]
     temperatures: list[float]  # Per-token temperatures used during generation
+    cu_seqlens: list[int] | None = None
     teacher_logprobs: list[float] | None = None
     lora_num_tokens: list[int] | None = None
 

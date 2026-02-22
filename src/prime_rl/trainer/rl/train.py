@@ -47,7 +47,6 @@ from prime_rl.trainer.utils import (
     get_ckpt_disk_metrics,
     setup_torch_distributed,
     print_benchmark,
-    get_response_lengths,
 )
 from prime_rl.trainer.world import get_world
 from prime_rl.trainer.runs import setup_multi_run_manager, Progress, get_multi_run_manager
@@ -57,7 +56,6 @@ from prime_rl.utils.metrics_server import HealthServer, MetricsServer, RunStats
 from prime_rl.utils.monitor import setup_monitor
 from prime_rl.utils.pydantic_config import parse_argv
 from prime_rl.utils.utils import clean_exit, resolve_latest_ckpt_step, to_col_format
-from ring_flash_attn import substitute_hf_flash_attn
 from torchtitan.distributed.utils import clip_grad_norm_
 
 
@@ -171,6 +169,8 @@ def train(config: RLTrainerConfig):
     weight_broadcast = setup_weight_broadcast(config.output_dir, config.weight_broadcast, config.model.lora)
 
     if parallel_dims.cp_enabled:
+        from ring_flash_attn import substitute_hf_flash_attn
+
         substitute_hf_flash_attn(parallel_dims.world_mesh["cp"].get_group(), heads_k_stride=1)
         substitute_prime_rl_flash_attn(
             parallel_dims.world_mesh["cp"].get_group(),
@@ -310,6 +310,7 @@ def train(config: RLTrainerConfig):
         for micro_step, micro_batch in enumerate(micro_batches):
             input_ids = micro_batch["input_ids"].to("cuda")
             position_ids = micro_batch["position_ids"].to("cuda")
+            cu_seqlens = micro_batch["cu_seqlens"].to("cuda")
             advantages = micro_batch["advantages"].to("cuda")
             loss_mask = micro_batch["loss_mask"].to("cuda")
             inference_logprobs = micro_batch["inference_logprobs"].to("cuda")
@@ -332,10 +333,19 @@ def train(config: RLTrainerConfig):
                 raise NotImplementedError("Context parallelism is not supported with VLM/multimodal training")
 
             if cp_enabled:
-                input_ids, forward_position_ids = setup_cp_params(input_ids, position_ids, cp_rank, cp_size, cp_group)
+                input_ids, forward_position_ids = setup_cp_params(
+                    input_ids,
+                    position_ids,
+                    cp_rank,
+                    cp_size,
+                    cp_group,
+                    cu_seqlens=cu_seqlens,
+                )
                 labels = shard_for_cp(labels, cp_rank=cp_rank, cp_world_size=cp_size)
+                forward_cu_seqlens = None
             else:
                 forward_position_ids = position_ids
+                forward_cu_seqlens = cu_seqlens
 
             if config.model.lora:
                 lora_num_tokens = micro_batch["lora_num_tokens"].to("cuda")
@@ -362,6 +372,7 @@ def train(config: RLTrainerConfig):
                     model,
                     input_ids,
                     forward_position_ids,
+                    cu_seqlens=forward_cu_seqlens,
                     labels=labels,
                     temperature=temperatures,
                     pixel_values=pixel_values,
@@ -396,7 +407,7 @@ def train(config: RLTrainerConfig):
             )
 
             # Compute loss
-            response_lengths = get_response_lengths(position_ids)
+            response_lengths = [int(length) for length in torch.diff(micro_batch["cu_seqlens"]).tolist()]
             loss, loss_tensors = compute_loss(
                 trainer_logprobs=out["logprobs"].squeeze().split(response_lengths),
                 inference_logprobs=inference_logprobs.squeeze().split(response_lengths),

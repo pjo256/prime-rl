@@ -32,6 +32,7 @@ def prepare_sample(training_example: TrainingSample, seq_len: int) -> MicroBatch
         temperatures = temperatures[:seq_len]
         if teacher_logprobs is not None:
             teacher_logprobs = teacher_logprobs[:seq_len]
+    cu_seqlens = [0, len(input_ids)]
 
     assert (
         len(input_ids)
@@ -50,6 +51,7 @@ def prepare_sample(training_example: TrainingSample, seq_len: int) -> MicroBatch
         advantages=advantages,
         loss_mask=loss_mask,
         position_ids=position_ids,
+        cu_seqlens=cu_seqlens,
         inference_logprobs=inference_logprobs,
         teacher_logprobs=teacher_logprobs,
         temperatures=temperatures,
@@ -106,6 +108,10 @@ def packed_samples_into_micro_bs(
                         bin_content.teacher_logprobs = []
                     bin_content.teacher_logprobs.extend(sample.teacher_logprobs)
                 bin_content.position_ids.extend(sample.position_ids)
+                assert bin_content.cu_seqlens is not None, "Expected source micro-batch to have cu_seqlens"
+                assert sample.cu_seqlens is not None, "Expected packed sample to have cu_seqlens"
+                offset = bin_content.cu_seqlens[-1]
+                bin_content.cu_seqlens.extend([offset + x for x in sample.cu_seqlens[1:]])
                 bin_content.lora_num_tokens[idx] += len(sample.input_ids)
                 break
         else:
