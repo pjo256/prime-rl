@@ -216,13 +216,24 @@ def compute_loss(
     """
     total_loss = 0.0
     all_metrics: dict[str, list[Tensor]] = {}
+    num_sequences = len(trainer_logprobs)
+
+    teacher_logprobs_len = len(teacher_logprobs) if teacher_logprobs is not None else num_sequences
+    assert len(trainer_logprobs) == len(inference_logprobs) == teacher_logprobs_len == len(advantages) == len(loss_mask), (
+        f"trainer_logprobs: {len(trainer_logprobs)}, inference_logprobs: {len(inference_logprobs)}, teacher_logprobs: {teacher_logprobs_len}, advantages: {len(advantages)}, loss_mask: {len(loss_mask)}"
+    )
 
     if teacher_logprobs is None:
-        teacher_logprobs = [None] * len(trainer_logprobs)
+        teacher_logprobs = [None] * num_sequences
 
     for t_logp, i_logp, teach_logp, adv, mask in zip(
         trainer_logprobs, inference_logprobs, teacher_logprobs, advantages, loss_mask
     ):
+        teacher_shape = teach_logp.shape if teach_logp is not None else t_logp.shape
+        assert t_logp.shape == i_logp.shape == teacher_shape == adv.shape == mask.shape, (
+            f"t_logp.shape: {t_logp.shape}, i_logp.shape: {i_logp.shape}, teacher_logprobs.shape: {teacher_shape}, advantages.shape: {adv.shape}, loss_mask.shape: {mask.shape}"
+        )
+
         inputs = LossInputs(
             trainer_logprobs=t_logp,
             inference_logprobs=i_logp,

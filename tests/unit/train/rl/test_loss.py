@@ -82,3 +82,43 @@ def _dummy_custom_loss(inputs: LossInputs, multiplier: float = 1.0) -> LossOutpu
         loss=loss,
         metrics={"custom_metric": torch.tensor(multiplier)},
     )
+
+
+def test_compute_loss_raises_on_list_length_mismatch():
+    trainer_logprobs = [torch.randn(5, dtype=torch.float32).cuda(), torch.randn(4, dtype=torch.float32).cuda()]
+    inference_logprobs = [torch.randn(5, dtype=torch.float32).cuda()]
+    advantages = [torch.randn(5).cuda(), torch.randn(4).cuda()]
+    loss_mask = [torch.ones(5, dtype=torch.bool).cuda(), torch.ones(4, dtype=torch.bool).cuda()]
+
+    loss_fn = setup_loss_fn(LossConfig(ratio_type="token", token_mask_high=10.0))
+
+    with pytest.raises(AssertionError, match="inference_logprobs"):
+        compute_loss(
+            trainer_logprobs=trainer_logprobs,
+            inference_logprobs=inference_logprobs,
+            teacher_logprobs=None,
+            advantages=advantages,
+            loss_mask=loss_mask,
+            loss_fn=loss_fn,
+            loss_scale=1,
+        )
+
+
+def test_compute_loss_raises_on_sequence_shape_mismatch():
+    trainer_logprobs = [torch.randn(5, dtype=torch.float32).cuda()]
+    inference_logprobs = [torch.randn(5, dtype=torch.float32).cuda()]
+    advantages = [torch.randn(4).cuda()]
+    loss_mask = [torch.ones(5, dtype=torch.bool).cuda()]
+
+    loss_fn = setup_loss_fn(LossConfig(ratio_type="token", token_mask_high=10.0))
+
+    with pytest.raises(AssertionError, match="advantages.shape"):
+        compute_loss(
+            trainer_logprobs=trainer_logprobs,
+            inference_logprobs=inference_logprobs,
+            teacher_logprobs=None,
+            advantages=advantages,
+            loss_mask=loss_mask,
+            loss_fn=loss_fn,
+            loss_scale=1,
+        )
